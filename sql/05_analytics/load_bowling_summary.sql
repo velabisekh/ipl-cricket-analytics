@@ -1,0 +1,128 @@
+USE DATABASE IPL_ANALYTICS_DB;
+USE SCHEMA TRANSFORM;
+
+INSERT INTO IPL_ANALYTICS_DB.ANALYTICS.FACT_BOWLING_SUMMARY (
+    PLAYER_NAME,
+    MATCHES_PLAYED,
+    INNINGS_BOWLED,
+    BALLS_BOWLED,
+    RUNS_CONCEDED,
+    WICKETS,
+    MAIDENS,
+    ECONOMY,
+    BOWLING_AVERAGE,
+    BOWLING_STRIKE_RATE
+)
+
+WITH BOWLER_INNINGS AS (
+    SELECT
+        MATCH_ID,
+        INNINGS,
+        BOWLER AS PLAYER_NAME,
+
+        COUNT_IF(
+            COALESCE(WIDES, 0) = 0
+            AND COALESCE(NOBALLS, 0) = 0
+        ) AS LEGAL_BALLS,
+
+        SUM(
+            COALESCE(RUNS_OFF_BAT, 0)
+            + COALESCE(WIDES, 0)
+            + COALESCE(NOBALLS, 0)
+        ) AS RUNS_CONCEDED,
+
+        COUNT_IF(
+            WICKET_TYPE IN (
+                'caught',
+                'bowled',
+                'lbw',
+                'caught and bowled',
+                'stumped',
+                'hit wicket'
+            )
+        ) AS WICKETS
+
+    FROM STG_BALL_BY_BALL
+    WHERE INNINGS IN (1, 2)
+      AND BOWLER IS NOT NULL
+    GROUP BY MATCH_ID, INNINGS, BOWLER
+),
+
+BOWLER_OVERS AS (
+    SELECT
+        MATCH_ID,
+        INNINGS,
+        BOWLER AS PLAYER_NAME,
+        TRY_TO_NUMBER(SPLIT_PART(BALL, '.', 1)) AS OVER_NUMBER,
+
+        COUNT_IF(
+            COALESCE(WIDES, 0) = 0
+            AND COALESCE(NOBALLS, 0) = 0
+        ) AS LEGAL_BALLS,
+
+        SUM(
+            COALESCE(RUNS_OFF_BAT, 0)
+            + COALESCE(WIDES, 0)
+            + COALESCE(NOBALLS, 0)
+        ) AS RUNS_CONCEDED
+
+    FROM STG_BALL_BY_BALL
+    WHERE INNINGS IN (1, 2)
+      AND BOWLER IS NOT NULL
+    GROUP BY
+        MATCH_ID,
+        INNINGS,
+        BOWLER,
+        TRY_TO_NUMBER(SPLIT_PART(BALL, '.', 1))
+),
+
+BOWLER_MAIDENS AS (
+    SELECT
+        PLAYER_NAME,
+        COUNT_IF(
+            LEGAL_BALLS = 6
+            AND RUNS_CONCEDED = 0
+        ) AS MAIDENS
+    FROM BOWLER_OVERS
+    GROUP BY PLAYER_NAME
+),
+
+PLAYER_BOWLING AS (
+    SELECT
+        PLAYER_NAME,
+        COUNT(DISTINCT MATCH_ID) AS MATCHES_PLAYED,
+        COUNT(*) AS INNINGS_BOWLED,
+        SUM(LEGAL_BALLS) AS BALLS_BOWLED,
+        SUM(RUNS_CONCEDED) AS RUNS_CONCEDED,
+        SUM(WICKETS) AS WICKETS
+    FROM BOWLER_INNINGS
+    GROUP BY PLAYER_NAME
+)
+
+SELECT
+    PB.PLAYER_NAME,
+    PB.MATCHES_PLAYED,
+    PB.INNINGS_BOWLED,
+    PB.BALLS_BOWLED,
+    PB.RUNS_CONCEDED,
+    PB.WICKETS,
+    COALESCE(PM.MAIDENS, 0) AS MAIDENS,
+
+    ROUND(
+        PB.RUNS_CONCEDED * 6.0 / NULLIF(PB.BALLS_BOWLED, 0),
+        2
+    ) AS ECONOMY,
+
+    ROUND(
+        PB.RUNS_CONCEDED * 1.0 / NULLIF(PB.WICKETS, 0),
+        2
+    ) AS BOWLING_AVERAGE,
+
+    ROUND(
+        PB.BALLS_BOWLED * 1.0 / NULLIF(PB.WICKETS, 0),
+        2
+    ) AS BOWLING_STRIKE_RATE
+
+FROM PLAYER_BOWLING PB
+LEFT JOIN BOWLER_MAIDENS PM
+    ON PB.PLAYER_NAME = PM.PLAYER_NAME;

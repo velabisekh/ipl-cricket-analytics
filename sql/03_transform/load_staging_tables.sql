@@ -1,0 +1,91 @@
+
+USE DATABASE IPL_ANALYTICS_DB;
+USE SCHEMA TRANSFORM;
+
+-- ==========================================
+-- 1. Load RAW_MATCHES into STG_MATCHES
+-- ==========================================
+
+INSERT INTO STG_MATCHES (
+    MATCH_ID,
+    SEASON,
+    MATCH_DATE,
+    VENUE,
+    CITY,
+    TEAM1,
+    TEAM2,
+    TOSS_WINNER,
+    TOSS_DECISION,
+    WINNER,
+    RESULT,
+    PLAYER_OF_MATCH,
+    SOURCE_FILE
+)
+SELECT
+    MATCH_ID,
+    NULLIF(TRIM(SEASON), ''),
+    MATCH_DATE,
+    NULLIF(TRIM(VENUE), ''),
+    NULLIF(TRIM(CITY), ''),
+    NULLIF(TRIM(TEAM1), ''),
+    NULLIF(TRIM(TEAM2), ''),
+    NULLIF(TRIM(TOSS_WINNER), ''),
+    NULLIF(TRIM(TOSS_DECISION), ''),
+    NULLIF(TRIM(WINNER), ''),
+    NULLIF(TRIM(RESULT), ''),
+    NULLIF(TRIM(PLAYER_OF_MATCH), ''),
+    SOURCE_FILE
+FROM IPL_ANALYTICS_DB.RAW.RAW_MATCHES;
+
+
+-- ==========================================
+-- 2. Load RAW_BALL_BY_BALL into STG_BALL_BY_BALL
+-- ==========================================
+
+INSERT INTO STG_BALL_BY_BALL (
+    MATCH_ID,
+    SEASON,
+    MATCH_DATE,
+    INNINGS,
+    BALL,
+    ACTUAL_DELIVERY,
+    BATTING_TEAM,
+    BOWLING_TEAM,
+    STRIKER,
+    NON_STRIKER,
+    BOWLER,
+    RUNS_OFF_BAT,
+    EXTRAS,
+    WIDES,
+    NOBALLS,
+    BYES,
+    LEGBYES,
+    PENALTY,
+    WICKET_TYPE,
+    PLAYER_OUT,
+    SOURCE_FILE
+)
+SELECT
+    MATCH_ID,
+    NULLIF(TRIM(SEASON), ''),
+    MATCH_DATE,
+    INNINGS,
+    BALL,
+    ACTUAL_DELIVERY,
+    NULLIF(TRIM(BATTING_TEAM), ''),
+    NULLIF(TRIM(BOWLING_TEAM), ''),
+    NULLIF(TRIM(STRIKER), ''),
+    NULLIF(TRIM(NON_STRIKER), ''),
+    NULLIF(TRIM(BOWLER), ''),
+    RUNS_OFF_BAT,
+    EXTRAS,
+    WIDES,
+    NOBALLS,
+    BYES,
+    LEGBYES,
+    PENALTY,
+    NULLIF(TRIM(WICKET_TYPE), ''),
+    NULLIF(TRIM(PLAYER_OUT), ''),
+    SOURCE_FILE
+FROM IPL_ANALYTICS_DB.RAW.RAW_BALL_BY_BALL;
+

@@ -1,0 +1,378 @@
+USE DATABASE IPL_ANALYTICS_DB;
+USE SCHEMA ANALYTICS;
+
+-- =====================================================
+-- 1. HEAD-TO-HEAD: ALL FRANCHISE PAIRINGS
+-- =====================================================
+
+WITH MATCH_PAIRS AS (
+    SELECT
+        M.MATCH_ID,
+        T1.STANDARD_TEAM_NAME AS TEAM_A,
+        T2.STANDARD_TEAM_NAME AS TEAM_B,
+        T3.STANDARD_TEAM_NAME AS WINNER
+
+    FROM FACT_MATCH_SUMMARY M
+
+    JOIN VW_TEAM_NAME_MAPPING T1
+        ON M.TEAM1 = T1.ORIGINAL_TEAM_NAME
+
+    JOIN VW_TEAM_NAME_MAPPING T2
+        ON M.TEAM2 = T2.ORIGINAL_TEAM_NAME
+
+    LEFT JOIN VW_TEAM_NAME_MAPPING T3
+        ON M.WINNER = T3.ORIGINAL_TEAM_NAME
+),
+
+NORMALIZED_PAIRS AS (
+    SELECT
+        MATCH_ID,
+        WINNER,
+
+        CASE
+            WHEN TEAM_A < TEAM_B THEN TEAM_A
+            ELSE TEAM_B
+        END AS TEAM_A,
+
+        CASE
+            WHEN TEAM_A < TEAM_B THEN TEAM_B
+            ELSE TEAM_A
+        END AS TEAM_B
+
+    FROM MATCH_PAIRS
+    WHERE TEAM_A <> TEAM_B
+)
+
+SELECT
+    TEAM_A,
+    TEAM_B,
+
+    COUNT(*) AS MATCHES_PLAYED,
+
+    COUNT_IF(WINNER = TEAM_A) AS TEAM_A_WINS,
+    COUNT_IF(WINNER = TEAM_B) AS TEAM_B_WINS,
+
+    COUNT_IF(WINNER IS NULL) AS NO_RESULT_MATCHES,
+
+    ROUND(
+        COUNT_IF(WINNER = TEAM_A) * 100.0 /
+        NULLIF(COUNT_IF(WINNER IS NOT NULL), 0),
+        2
+    ) AS TEAM_A_WIN_PERCENTAGE,
+
+    ROUND(
+        COUNT_IF(WINNER = TEAM_B) * 100.0 /
+        NULLIF(COUNT_IF(WINNER IS NOT NULL), 0),
+        2
+    ) AS TEAM_B_WIN_PERCENTAGE
+
+FROM NORMALIZED_PAIRS
+GROUP BY TEAM_A, TEAM_B
+ORDER BY MATCHES_PLAYED DESC, TEAM_A;
+
+
+-- =====================================================
+-- 2. HIGHEST-SCORING TEAM MATCHUPS
+-- =====================================================
+
+WITH MATCH_SCORES AS (
+    SELECT
+        T1.STANDARD_TEAM_NAME AS TEAM_A,
+        T2.STANDARD_TEAM_NAME AS TEAM_B,
+        M.TEAM1_SCORE,
+        M.TEAM2_SCORE,
+        M.TEAM1_SCORE + M.TEAM2_SCORE AS COMBINED_SCORE
+
+    FROM FACT_MATCH_SUMMARY M
+
+    JOIN VW_TEAM_NAME_MAPPING T1
+        ON M.TEAM1 = T1.ORIGINAL_TEAM_NAME
+
+    JOIN VW_TEAM_NAME_MAPPING T2
+        ON M.TEAM2 = T2.ORIGINAL_TEAM_NAME
+
+    WHERE M.TEAM1_SCORE IS NOT NULL
+      AND M.TEAM2_SCORE IS NOT NULL
+      AND M.TEAM1 <> M.TEAM2
+),
+
+NORMALIZED_MATCHUPS AS (
+    SELECT
+        CASE
+            WHEN TEAM_A < TEAM_B THEN TEAM_A
+            ELSE TEAM_B
+        END AS TEAM_A,
+
+        CASE
+            WHEN TEAM_A < TEAM_B THEN TEAM_B
+            ELSE TEAM_A
+        END AS TEAM_B,
+
+        COMBINED_SCORE
+
+    FROM MATCH_SCORES
+)
+
+SELECT
+    TEAM_A,
+    TEAM_B,
+    COUNT(*) AS MATCHES_WITH_SCORES,
+    SUM(COMBINED_SCORE) AS TOTAL_COMBINED_RUNS,
+
+    ROUND(AVG(COMBINED_SCORE), 2) AS AVG_COMBINED_RUNS,
+
+    MAX(COMBINED_SCORE) AS HIGHEST_COMBINED_SCORE
+
+FROM NORMALIZED_MATCHUPS
+GROUP BY TEAM_A, TEAM_B
+HAVING COUNT(*) >= 5
+ORDER BY AVG_COMBINED_RUNS DESC
+LIMIT 10;
+
+
+-- ============================================================
+-- QUERY 3: MOST DOMINANT FRANCHISE HEAD-TO-HEAD RIVALRIES
+-- Minimum 10 decided matches
+-- Standardize winner franchise names before comparison
+-- ============================================================
+
+WITH MATCH_RESULTS AS (
+
+    SELECT
+        T1.STANDARD_TEAM_NAME AS TEAM_A,
+        T2.STANDARD_TEAM_NAME AS TEAM_B,
+        T3.STANDARD_TEAM_NAME AS WINNER,
+
+        CASE
+            WHEN T3.STANDARD_TEAM_NAME = T1.STANDARD_TEAM_NAME
+                THEN 1
+            ELSE 0
+        END AS TEAM_A_WIN,
+
+        CASE
+            WHEN T3.STANDARD_TEAM_NAME = T2.STANDARD_TEAM_NAME
+                THEN 1
+            ELSE 0
+        END AS TEAM_B_WIN
+
+    FROM FACT_MATCH_SUMMARY M
+
+    JOIN VW_TEAM_NAME_MAPPING T1
+        ON M.TEAM1 = T1.ORIGINAL_TEAM_NAME
+
+    JOIN VW_TEAM_NAME_MAPPING T2
+        ON M.TEAM2 = T2.ORIGINAL_TEAM_NAME
+
+    JOIN VW_TEAM_NAME_MAPPING T3
+        ON M.WINNER = T3.ORIGINAL_TEAM_NAME
+
+    WHERE T1.STANDARD_TEAM_NAME <> T2.STANDARD_TEAM_NAME
+      AND M.WINNER IS NOT NULL
+),
+
+NORMALIZED_RESULTS AS (
+
+    SELECT
+        CASE
+            WHEN TEAM_A < TEAM_B THEN TEAM_A
+            ELSE TEAM_B
+        END AS TEAM_A,
+
+        CASE
+            WHEN TEAM_A < TEAM_B THEN TEAM_B
+            ELSE TEAM_A
+        END AS TEAM_B,
+
+        CASE
+            WHEN TEAM_A < TEAM_B THEN TEAM_A_WIN
+            ELSE TEAM_B_WIN
+        END AS TEAM_A_WINS,
+
+        CASE
+            WHEN TEAM_A < TEAM_B THEN TEAM_B_WIN
+            ELSE TEAM_A_WIN
+        END AS TEAM_B_WINS
+
+    FROM MATCH_RESULTS
+)
+
+SELECT
+    TEAM_A,
+    TEAM_B,
+
+    COUNT(*) AS DECIDED_MATCHES,
+
+    SUM(TEAM_A_WINS) AS TEAM_A_WINS,
+    SUM(TEAM_B_WINS) AS TEAM_B_WINS,
+
+    ROUND(
+        SUM(TEAM_A_WINS) * 100.0 / COUNT(*),
+        2
+    ) AS TEAM_A_WIN_PERCENTAGE,
+
+    ROUND(
+        SUM(TEAM_B_WINS) * 100.0 / COUNT(*),
+        2
+    ) AS TEAM_B_WIN_PERCENTAGE
+
+FROM NORMALIZED_RESULTS
+
+GROUP BY TEAM_A, TEAM_B
+
+HAVING COUNT(*) >= 10
+
+ORDER BY
+    GREATEST(
+        TEAM_A_WIN_PERCENTAGE,
+        TEAM_B_WIN_PERCENTAGE
+    ) DESC
+
+LIMIT 10;
+
+
+-- ============================================================
+-- QUERY 4: MOST BALANCED FRANCHISE HEAD-TO-HEAD RIVALRIES
+-- Minimum 10 decided matches
+-- ============================================================
+
+WITH MATCH_RESULTS AS (
+
+    SELECT
+        T1.STANDARD_TEAM_NAME AS TEAM_A,
+        T2.STANDARD_TEAM_NAME AS TEAM_B,
+        T3.STANDARD_TEAM_NAME AS WINNER
+
+    FROM FACT_MATCH_SUMMARY M
+
+    JOIN VW_TEAM_NAME_MAPPING T1
+        ON M.TEAM1 = T1.ORIGINAL_TEAM_NAME
+
+    JOIN VW_TEAM_NAME_MAPPING T2
+        ON M.TEAM2 = T2.ORIGINAL_TEAM_NAME
+
+    JOIN VW_TEAM_NAME_MAPPING T3
+        ON M.WINNER = T3.ORIGINAL_TEAM_NAME
+
+    WHERE T1.STANDARD_TEAM_NAME <> T2.STANDARD_TEAM_NAME
+      AND M.WINNER IS NOT NULL
+),
+
+NORMALIZED_RESULTS AS (
+
+    SELECT
+        CASE
+            WHEN TEAM_A < TEAM_B THEN TEAM_A
+            ELSE TEAM_B
+        END AS TEAM_A,
+
+        CASE
+            WHEN TEAM_A < TEAM_B THEN TEAM_B
+            ELSE TEAM_A
+        END AS TEAM_B,
+
+        CASE
+            WHEN TEAM_A < TEAM_B THEN
+                IFF(WINNER = TEAM_A, 1, 0)
+            ELSE
+                IFF(WINNER = TEAM_B, 1, 0)
+        END AS TEAM_A_WINS,
+
+        CASE
+            WHEN TEAM_A < TEAM_B THEN
+                IFF(WINNER = TEAM_B, 1, 0)
+            ELSE
+                IFF(WINNER = TEAM_A, 1, 0)
+        END AS TEAM_B_WINS
+
+    FROM MATCH_RESULTS
+)
+
+SELECT
+    TEAM_A,
+    TEAM_B,
+
+    COUNT(*) AS DECIDED_MATCHES,
+
+    SUM(TEAM_A_WINS) AS TEAM_A_WINS,
+    SUM(TEAM_B_WINS) AS TEAM_B_WINS,
+
+    ROUND(
+        SUM(TEAM_A_WINS) * 100.0 / COUNT(*),
+        2
+    ) AS TEAM_A_WIN_PERCENTAGE,
+
+    ROUND(
+        SUM(TEAM_B_WINS) * 100.0 / COUNT(*),
+        2
+    ) AS TEAM_B_WIN_PERCENTAGE,
+
+    ROUND(
+        ABS(
+            SUM(TEAM_A_WINS) * 100.0 / COUNT(*)
+            -
+            SUM(TEAM_B_WINS) * 100.0 / COUNT(*)
+        ),
+        2
+    ) AS WIN_PERCENTAGE_GAP
+
+FROM NORMALIZED_RESULTS
+
+GROUP BY TEAM_A, TEAM_B
+
+HAVING COUNT(*) >= 10
+
+ORDER BY WIN_PERCENTAGE_GAP ASC, DECIDED_MATCHES DESC
+
+LIMIT 10;
+
+
+-- ============================================================
+-- QUERY 5: MOST FREQUENTLY PLAYED FRANCHISE MATCHUPS
+-- ============================================================
+
+WITH MATCH_PAIRS AS (
+
+    SELECT
+        T1.STANDARD_TEAM_NAME AS TEAM_A,
+        T2.STANDARD_TEAM_NAME AS TEAM_B
+
+    FROM FACT_MATCH_SUMMARY M
+
+    JOIN VW_TEAM_NAME_MAPPING T1
+        ON M.TEAM1 = T1.ORIGINAL_TEAM_NAME
+
+    JOIN VW_TEAM_NAME_MAPPING T2
+        ON M.TEAM2 = T2.ORIGINAL_TEAM_NAME
+
+    WHERE T1.STANDARD_TEAM_NAME <> T2.STANDARD_TEAM_NAME
+),
+
+NORMALIZED_PAIRS AS (
+
+    SELECT
+        CASE
+            WHEN TEAM_A < TEAM_B THEN TEAM_A
+            ELSE TEAM_B
+        END AS TEAM_A,
+
+        CASE
+            WHEN TEAM_A < TEAM_B THEN TEAM_B
+            ELSE TEAM_A
+        END AS TEAM_B
+
+    FROM MATCH_PAIRS
+)
+
+SELECT
+    TEAM_A,
+    TEAM_B,
+
+    COUNT(*) AS MATCHES_PLAYED
+
+FROM NORMALIZED_PAIRS
+
+GROUP BY TEAM_A, TEAM_B
+
+ORDER BY MATCHES_PLAYED DESC, TEAM_A, TEAM_B
+
+LIMIT 10;

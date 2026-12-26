@@ -1,0 +1,9 @@
+
+snowflake-connector-python
+snowflake-snowpark-python
+pandas
+python-dotenv
+requests
+
+streamlit
+plotly

@@ -1,0 +1,61 @@
+USE DATABASE IPL_ANALYTICS_DB;
+USE SCHEMA ANALYTICS;
+
+-- ==========================================
+-- Team-wise Performance Analytics
+-- ==========================================
+
+WITH TEAM_MATCHES AS (
+
+    SELECT
+        MATCH_ID,
+        TEAM1 AS TEAM_NAME,
+        WINNER
+    FROM FACT_MATCH_SUMMARY
+
+    UNION ALL
+
+    SELECT
+        MATCH_ID,
+        TEAM2 AS TEAM_NAME,
+        WINNER
+    FROM FACT_MATCH_SUMMARY
+),
+
+TEAM_PERFORMANCE AS (
+
+    SELECT
+        TEAM_NAME,
+        COUNT(*) AS MATCHES_PLAYED,
+
+        COUNT_IF(WINNER = TEAM_NAME) AS MATCHES_WON,
+
+        COUNT_IF(
+            WINNER IS NOT NULL
+            AND WINNER <> TEAM_NAME
+        ) AS MATCHES_LOST,
+
+        COUNT_IF(WINNER IS NULL) AS NO_RESULT
+
+    FROM TEAM_MATCHES
+    WHERE TEAM_NAME IS NOT NULL
+    GROUP BY TEAM_NAME
+)
+
+SELECT
+    TEAM_NAME,
+    MATCHES_PLAYED,
+    MATCHES_WON,
+    MATCHES_LOST,
+    NO_RESULT,
+
+    MATCHES_PLAYED - NO_RESULT AS DECIDED_MATCHES,
+
+    ROUND(
+        MATCHES_WON * 100.0
+        / NULLIF(MATCHES_PLAYED - NO_RESULT, 0),
+        2
+    ) AS WIN_PERCENTAGE
+
+FROM TEAM_PERFORMANCE
+ORDER BY MATCHES_WON DESC;
